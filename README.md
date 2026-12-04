@@ -11,6 +11,8 @@ Research package for *How Many Specialists Can One Student Absorb? Integration C
 | `.../research_exploration.md` | Direction exploration, five candidates, recommendation |
 | `.../verified_metadata.md` | arXiv metadata for 28 papers + per-claim verification against 11 full texts |
 | `.../experiment_plan.md` | Hypotheses, K sweep, budget protocols, geometry and norm factors, instrumentation, stop-loss criteria |
+| `.../idea_task_vector_rescaling.md` | Zero-cost teacher rescaling: claims A/B, E1/E2/E3, success and kill criteria |
+| `.../HANDOFF.md` | Execution manual: controls, step order, artifact formats, stop conditions |
 | `.../configs/tasks.yaml` | 16 Reasoning Gym tasks, stratified by response length |
 | `.../configs/grid.yaml` | K grid, budget protocols P1/P2/P3, geometry sets, norm pre-flight |
 | `.../scoring/teacher_scorer.py` | Teacher scoring interface; top-k and full-vocabulary KL reference implementation (self-tested) |

@@ -43,6 +43,7 @@ We argue that teacher count is a proxy. What determines transfer is (i) the *com
 3. Evidence that compatibility structure, fixed *before* training from task-vector geometry, explains more of the per-domain transfer than K does.
 4. A pre-hoc predictor that identifies, before distillation, which domains will be lost at large K.
 5. A design rule for choosing a teacher subset and allocating budget at a given student scale.
+6. A zero-training-cost intervention: rescaling each teacher's task vector to the student's reachable displacement budget, θ'_d = θ₀ + α_d(θ_d − θ₀) with α_d = Nη/‖τ_d‖, together with a decomposition of when it recovers capability versus only signal balance.
 
 > P4 是全文的赌注。如果实验显示 K 主导,把 P4 改成"容量上限"版本,贡献 3/4 降级为分析章节;论文仍然成立,但要换标题。
 
@@ -89,6 +90,10 @@ Adam displaces the student by roughly η per step, so after N steps ‖θ − θ
 > 前提:该机制只在 RL 专才的模长随步数增长、且存在"强度饱和但模长仍增长"的窗口时才能做因果检验。W0 先验证。
 
 > 另:模长与教师强度由同一变量(步数)驱动,正文必须显式讨论这个混淆,并用 T_sat 窗口分离。
+
+**Operational handle.** The displacement budget is directly manipulable in weight space. Define θ'_d = θ₀ + α_d(θ_d − θ₀) with α_d = Nη / ‖τ_d‖. This costs no training and makes the hypothesis testable: if rescaling restores transfer, the budget was binding; if it does not, what was lost is capability rather than reach.
+
+> 中文批注:这就是从 merging 借来的外推/内插技巧。α<1 削弱、α>1 增强。关键是先测 α 的有效区间,再谈迁移。
 
 We fix the compatible/conflicting partition *before* observing any distillation result, using only output format and the task-vector cosine matrix. This is essential: a partition chosen after seeing transfer rates would make the analysis circular.
 
@@ -139,6 +144,8 @@ Before any distillation, compute for each domain: task-vector cosine to the pool
 | C5: capacity scales with student size | 0.6B / 1.7B / 8B at K=1,4,16 | Table 1 | K*(0.5) increases with student size |
 | C6: norm disparity limits transfer at fixed direction | norm-ratio sweep 0.5 / 1 / 2 on a compatible pair | Fig. 5 | τ decreases with \|log norm ratio\| |
 | C7: norm matching explains "capability imbalance" | rerun DN-MOPD on a norm-matched pool | Fig. 6 | DN-MOPD gain shrinks |
+| C8: rescaling to the student's displacement budget recovers capacity | E2: α-matched teachers under S2, K=4/8/16 | Fig. 7 | ≥50% of the S2→full-budget gap recovered |
+| C9: rescaling acts on capability, not only signal weight | E3: 2×2 rescaling × weighting | Fig. 8 | effects additive or one dominates |
 
 ### 4.2 Setup details
 
@@ -169,7 +176,8 @@ Before any distillation, compute for each domain: task-vector cosine to the pool
 2. **Same-origin only.** Cross-tokenizer and cross-family teacher pools are out of scope by design; the same-origin constraint is what makes dense token-level KL well-defined.
 3. **Student scale.** We study up to 8B; whether K* continues to move at frontier scale is untested.
 4. **No accuracy claim.** We do not claim MOPD beats off-policy distillation in accuracy; recent work finds near-identical accuracy at much higher compute. Our question is integration capacity, not efficiency.
-5. **Single lab, single framework.** Reproducing on a second stack is left to future work.
+5. **Extrapolation validity.** Rescaling with α>1 assumes the specialist's task vector points in a stable direction; on RL trajectories this may fail beyond a narrow range. We report the valid interval rather than assuming it.
+6. **Single lab, single framework.** Reproducing on a second stack is left to future work.
 
 > 第 4 条要主动写。Rethinking Self-Distillation 已经是公开的反例,藏着不提会被审稿人抓。
 

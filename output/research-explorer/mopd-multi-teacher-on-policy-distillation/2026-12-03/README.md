@@ -13,6 +13,8 @@
 | `literature_pre_survey.md` | 最初的 30 篇筛选笔记(保留相关性判断) | 已加核实说明 |
 | `topic_matrix.md` | 主题树,可喂给 mindmap-render | — |
 | `experiment_plan.md` | 实验方案:假设、网格、埋点、判据、时间线 | 已完成 |
+| `idea_task_vector_rescaling.md` | 任务向量重标定:零成本恢复的假设、E1/E2/E3、判据 | 已完成 |
+| `HANDOFF.md` | 给执行实验的模型/人的操作手册 | 已完成 |
 | `configs/tasks.yaml` | 16 个 Reasoning Gym 任务的配置 | 已写,注册键待核对 |
 | `configs/grid.yaml` | K 网格、几何因子、预算协议 | 已写 |
 | `scoring/teacher_scorer.py` | 教师打分接口 + 全词表 KL 的纯 Python 参考实现 | 自测通过 |
