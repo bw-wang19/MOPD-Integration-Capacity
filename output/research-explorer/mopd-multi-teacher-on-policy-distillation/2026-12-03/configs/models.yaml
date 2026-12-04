@@ -1,0 +1,78 @@
+# 模型选型(2026-12-04)
+
+> 所有 HF repo ID 在正式开跑前请再确认一次。这里是设计意图,不是已验证的下载地址。
+
+version: 1
+updated: "2026-12-04"
+
+# ---------------------------------------------------------------
+# Step 1 复现 Open-MOPD 专用
+# ---------------------------------------------------------------
+reproduction_only:
+  student: HuggingFaceTB/SmolLM3-3B-Base
+  note: "只用于 Step 1。必须与 Open-MOPD 的配置一致,否则 28.05 / 31.55 对不上。"
+
+# ---------------------------------------------------------------
+# 学生:Qwen3 系列
+#
+# 为什么是 Qwen3:
+#   1. 2026 年的 OPD/MOPD 工作(Open-MOPD、OPRD 等)大量使用 Qwen3,生态成熟;
+#   2. verl 对 Qwen3 的支持最完整;
+#   3. 0.6B / 1.7B / 4B / 8B 同族同 tokenizer,同源约束天然满足;
+#   4. 三个规模足以画容量曲线,又不会把 K 扫描的算力拖爆。
+# ---------------------------------------------------------------
+students:
+  small:
+    id: Qwen/Qwen3-0.6B-Base
+    role: "容量下界;只跑 K=1/4/16 + 协议"
+    note: "可能需要更简单的任务难度才能过 expertise gate"
+
+  primary:
+    id: Qwen/Qwen3-1.7B-Base
+    role: "主实验:K 扫描、P1/P2/P3、几何因子、模长/重标定"
+    note: "8×H100 上 K=16 × 3 seeds 的主网格在这里跑"
+
+  optional_mid:
+    id: Qwen/Qwen3-4B-Base
+    role: "备用:如果 1.7B 过早饱和,或 8B 太慢"
+    note: "不在主计划里,不跑不影响结论"
+
+  large:
+    id: Qwen/Qwen3-8B-Base
+    role: "容量上界;只跑 K∈{1,4,16},验证 K* 的移动方向"
+    note: "单点验证,不进主网格"
+
+# ---------------------------------------------------------------
+# 学生初始化:混合领域 SFT
+#
+# 为什么需要 SFT:
+#   base 模型不一定会按任务的输出格式作答,RL 没有可学习的信号;
+#   MOPD 的 Stage I 也是 mixed-domain SFT。
+#
+# 为什么所有专才都从这里分叉:
+#   同源是硬约束(MOPD §4.4.2);也是本实验控制变量的前提。
+# ---------------------------------------------------------------
+sft:
+  data: "16 个任务各 500 条,混合;固定随机种子"
+  epochs: 2
+  output_pattern: "checkpoints/{student}/sft"
+  note: "每个学生规模单独训一个 SFT checkpoint;0.6B/1.7B/8B 三个池子互相独立"
+
+specialists:
+  init_pattern: "checkpoints/{student}/sft"
+  count: 16
+  algorithm: grpo
+  same_origin: true
+  train_once: true
+  note: "16 个专才每个学生规模只训一次;K 扫描是从同一个池子里取子集,不是重新训"
+
+# ---------------------------------------------------------------
+# 精度
+# ---------------------------------------------------------------
+precision:
+  master: fp32
+  serve: bf16
+  export_rounding: stochastic      # 或 error_feedback
+  norm_measurement: fp32_master
+  reference: "arXiv 2610.41073"
+  note: "round-to-nearest 导出会丢弃大部分单步更新;不要用它"

@@ -15,6 +15,9 @@
 | `experiment_plan.md` | 实验方案:假设、网格、埋点、判据、时间线 | 已完成 |
 | `idea_task_vector_rescaling.md` | 任务向量重标定:零成本恢复的假设、E1/E2/E3、判据 | 已完成 |
 | `HANDOFF.md` | 给执行实验的模型/人的操作手册 | 已完成 |
+| `QUICKSTART.md` | 从零到 Step 2 的精确命令与验收数字 | 已完成 |
+| `DECISIONS.md` | 已锁定与 TBD@run 的选择清单 | 已完成 |
+| `configs/models.yaml` | 模型选型(Qwen3 0.6B/1.7B/8B)与理由 | 已完成 |
 | `configs/tasks.yaml` | 16 个 Reasoning Gym 任务的配置 | 已写,注册键待核对 |
 | `configs/grid.yaml` | K 网格、几何因子、预算协议 | 已写 |
 | `scoring/teacher_scorer.py` | 教师打分接口 + 全词表 KL 的纯 Python 参考实现 | 自测通过 |
@@ -56,6 +59,20 @@ KL(p_s‖p_t) = Σ p_s log p_s − (p_sᵀW)·h_t + logZ_t
 中间项只需要 `d` 维向量与隐状态做内积。显存 O(d + chunk),计算 O(|V|·d)。
 
 生产版把 list 换成张量即可,签名不变。
+
+## 脚本骨架
+
+| 脚本 | 作用 | 状态 |
+|---|---|---|
+| `scripts/build_tasks.py` | Step 0:核对 RG 注册表、生成数据 | 注册表解析已实现;生成待适配 |
+| `scripts/measure_norm.py` | 从 fp32 master 测 ‖τ‖、分组、head 占比、bf16 敏感性 | 已实现 |
+| `scripts/rescale.py` | `θ' = θ0 + α(θd − θ0)`,并验证 bf16 元素变化 | 已实现 |
+| `scripts/train_specialist.py` | GRPO 专才训练 | 配置已定;verl 调用待接 |
+| `scripts/distill.py` | MOPD 主循环 + P1/P2/P3 分配 | 分配逻辑已实现并测试;verl 调用待接 |
+| `scripts/w0.py` | 预算分数 × α 网格 | 网格与 CSV schema 已定;逐行循环待接 |
+| `scripts/eval.py` | τ_d / macro / worst / seesaw + bootstrap | 已实现并自测 |
+
+所有脚本 `--help` 可运行;`distill.py`、`w0.py`、`train_specialist.py` 支持 `--dry-run`。
 
 ## 怎么跑
 

@@ -13,6 +13,10 @@ Research package for *How Many Specialists Can One Student Absorb? Integration C
 | `.../experiment_plan.md` | Hypotheses, K sweep, budget protocols, geometry and norm factors, instrumentation, stop-loss criteria |
 | `.../idea_task_vector_rescaling.md` | Zero-cost teacher rescaling: claims A/B, E1/E2/E3, success and kill criteria |
 | `.../HANDOFF.md` | Execution manual: controls, step order, artifact formats, stop conditions |
+| `.../QUICKSTART.md` | Exact commands and acceptance numbers from clone to Step 2 |
+| `.../DECISIONS.md` | Locked choices (verl, Qwen3, fp32 master, stochastic export) and TBD-at-run list |
+| `.../configs/models.yaml` | Model choices: Qwen3-0.6B/1.7B/8B students; SmolLM3-3B for reproduction |
+| `.../scripts/` | Skeletons: build_tasks, measure_norm, rescale, train_specialist, distill, w0, eval |
 | `.../configs/tasks.yaml` | 16 Reasoning Gym tasks, stratified by response length |
 | `.../configs/grid.yaml` | K grid, budget protocols P1/P2/P3, geometry sets, norm pre-flight |
 | `.../scoring/teacher_scorer.py` | Teacher scoring interface; top-k and full-vocabulary KL reference implementation (self-tested) |
