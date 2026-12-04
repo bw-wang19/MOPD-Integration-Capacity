@@ -1,0 +1,4 @@
+# downloaded arXiv HTML snapshots (re-downloadable, ~7 MB)
+raw/
+__pycache__/
+*.pyc

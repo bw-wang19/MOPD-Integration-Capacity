@@ -1,0 +1,211 @@
+# 实验网格:K 扫描 × 几何因子 × 预算协议
+# 任务 id 引用 tasks.yaml
+
+version: 1
+updated: "2026-12-04"
+
+students:
+  - id: qwen3-0.6b-base
+    role: small_capacity
+    runs: [K_grid_subset]       # 只跑 K=1/4/16 + 协议
+  - id: qwen3-1.7b-base
+    role: primary
+    runs: [all]
+  - id: qwen3-8b-base
+    role: large_capacity
+    runs: [K_1_4_16]            # 只验证趋势
+
+seeds: [42, 43, 44]             # 学生训练种子;专才固定
+
+# ---------------------------------------------------------------
+# 1. 主因子:K 扫描(几何协议固定为"分层抽样")
+#    每个 K 抽若干子集,尽量每层各取一个,避免"K 大就更杂"的混淆。
+# ---------------------------------------------------------------
+k_grid:
+  1:
+    - [arith_basic, simple_eq, knights, mini_sudoku]
+  2:
+    - [arith_basic, simple_eq]
+    - [simple_eq, knights]
+    - [knights, mini_sudoku]
+  4:
+    - [arith_basic, simple_eq, knights, mini_sudoku]
+    - [num_format, gcd_task, prop_logic, n_queens]
+    - [time_interval, prime_factor, shortest_path, mini_sudoku]
+  8:
+    - [arith_basic, num_format, simple_eq, gcd_task,
+       knights, prop_logic, mini_sudoku, n_queens]
+    - [time_interval, base_conv, lcm_task, prime_factor,
+       shortest_path, cryptarithm, hanoi, mini_sudoku]
+  16:
+    - [arith_basic, num_format, time_interval, base_conv,
+       simple_eq, gcd_task, lcm_task, prime_factor, frac_simplify,
+       knights, prop_logic, shortest_path, cryptarithm, hanoi,
+       mini_sudoku, n_queens]
+
+# ---------------------------------------------------------------
+# 2. 预算协议(分离 H2a 稀释 / H2b 份额错配)
+#    只在 K=8 和 K=16 上跑:稀释效应在小 K 下不明显,且 K=1 时
+#    P2 的"每领域固定"会低于 P1,比较没有意义。
+#
+#    P1 固定总 prompt 数,每领域 = total/K          (现状)
+#    P2 固定每领域 prompt 数,总 batch 随 K 增长    (消除稀释;算力随 K 上升,需报告)
+#    P3 固定总 prompt 数,但按 token 份额动态分配   (消除份额错配)
+# ---------------------------------------------------------------
+protocols:
+  P1:
+    name: fixed_total
+    total_prompts_per_step: 128
+    per_domain: auto            # 128 / K
+    note: "基线协议,与 MOPD/Open-MOPD 的默认做法一致"
+  P2:
+    name: fixed_per_domain
+    per_domain: 32
+    total_prompts_per_step: auto  # 32 * K
+    note: "batch 随 K 线性增长;必须记录每条件的 GPU 小时"
+  P3:
+    name: fixed_total_token_balanced
+    total_prompts_per_step: 128
+    allocation: equal_supervised_token_share
+    note: "Open-MOPD 的 token-share balancing;目标是每个领域被监督的 token 份额 = 1/K"
+    implementation:
+      target_share: 1.0 / K       # 运行时按 K 计算
+      update: per_step
+      smoothing: ema
+      ema_beta: 0.9
+      clip: [0.2, 5.0]            # 单领域配额的上下限,防止一个领域吃掉全部预算
+
+protocol_grid:
+  K: [8, 16]
+  protocols: [P1, P2, P3]
+  subset: k_grid.8[0]             # 固定同一个子集,只改协议
+
+# ---------------------------------------------------------------
+# 3. 几何因子(分离 H2c)
+#    定义必须在看结果之前固定:
+#      compatible = 需要"分步推导 + 最终答案"、输出为文本/符号的任务
+#      conflicting = 短数值 / 网格 / 序列输出,格式互斥
+#    compat/conflict 的划分不依赖任何训练结果,只看任务的输出形式。
+# ---------------------------------------------------------------
+geometry:
+  compat_8:
+    tasks: [simple_eq, gcd_task, lcm_task, prime_factor,
+            frac_simplify, knights, prop_logic, cryptarithm]
+    rationale: "都以'写推导再给答案'为主,输出可解析为文本/符号,格式不互斥"
+  conflict_8:
+    tasks: [arith_basic, num_format, time_interval, base_conv,
+            mini_sudoku, n_queens, shortest_path, hanoi]
+    rationale: "4 个短数值 + 2 个网格/坐标 + 2 个序列输出,格式互斥"
+  core_4:
+    tasks: [simple_eq, gcd_task, prime_factor, frac_simplify]
+    rationale: "同族代数任务,几何上最兼容"
+  conflict_pool:
+    # 按"与 core_4 的格式距离"从远到近排列,加冲突时按此顺序取
+    order: [arith_basic, mini_sudoku, num_format, n_queens,
+            time_interval, base_conv, knights, prop_logic,
+            hanoi, cryptarithm, shortest_path, lcm_task]
+  additions: [0, 4, 8, 12]        # 对应 K = 4, 8, 12, 16
+
+geometry_runs:
+  - name: G_compat
+    K: 8
+    tasks: geometry.compat_8.tasks
+  - name: G_conflict
+    K: 8
+    tasks: geometry.conflict_8.tasks
+  - name: G_ramp
+    K: [4, 8, 12, 16]
+    tasks: "core_4 + conflict_pool[:addition]"
+
+# ---------------------------------------------------------------
+# 4. 训练配置
+# ---------------------------------------------------------------
+specialist_training:
+  algorithm: grpo            # 或 dapo;全实验统一
+  start_from: student_sft_checkpoint
+  same_origin: true          # 硬约束:MOPD §4.4.2
+  steps: 1000                # 先导校准后固定
+  early_stopping: false      # 防止各专才强度不一致
+  seeds: 1                   # 专才固定;另选 2 个任务跑第 2 个种子
+  gate:
+    own_task_min_accuracy: 0.80
+    own_task_min_gain_over_init: 0.40
+    other_tasks_max_drift: 0.05
+
+distillation:
+  loss: reverse_kl
+  estimator: topk_intersection
+  topk: 64
+  full_vocab_validation_at: [1, 4, 16]
+  steps: 600
+  max_len: 8192
+  rollout_per_prompt: 1
+  reward_term: none
+  lr: 1.0e-6
+  batch_tokens: 65536
+  dtype: bfloat16
+
+evaluation:
+  tasks: all                 # 无论训练用哪 K 个,都在 16 个任务上评测
+  prompts_per_task: 500
+  decoding: greedy
+  bootstrap_samples: 1000
+  paired: true
+  noise_probe:
+    repeats: 3
+    note: "同一 checkpoint 重复评测 3 次,得到 noise;所有阈值以 noise 为单位"
+
+# ---------------------------------------------------------------
+# 5. 运行计数与算力
+# ---------------------------------------------------------------
+run_counts:
+  k_grid: 13                 # 1+3+3+2+1 个子集
+  protocol_grid: 4           # K∈{8,16} × {P2,P3}(P1 已含在 k_grid)
+  geometry: 6                # 2 + 4
+  full_vocab_validation: 6   # K∈{1,4,16} × 2 种子
+  total_1_7b: 69             # × 3 seed 后约 200 次训练
+estimate:
+  per_distill_gpu_hours: 10
+  per_specialist_gpu_hours: 3
+  total_gpu_hours: 1900
+  note: "设计估算,先导后必须重标定"
+
+# ---------------------------------------------------------------
+# 6. 任务向量模长(2026-12-04 追加)
+# ---------------------------------------------------------------
+norm_definition:
+  primary: full_parameter_l2
+  secondary: transformer_blocks_only
+  report_breakdown: [embedding, attention, mlp, lm_head]
+  dedup_tied_weights: true
+  record_tied_embedding: true
+  note: "用户在 merging 上的结论基于全参数、不排除 embedding/head;主口径保持一致,block-only 作稳健性检验"
+
+specialist_budget_protocols:
+  S1:
+    name: fixed_per_specialist
+    note: "每个专才预算固定;总预算随 K 增长。模长不随 K 变化。主结果。"
+  S2:
+    name: fixed_total
+    note: "总预算固定,每专才 1/K。按 norm ≈ steps 关系,模长随 K 缩小;退化可能全来自模长。单独报告,不与 S1 混。"
+
+norm_preflight_W0:
+  student: qwen3-1.7b-base
+  tasks: [simple_eq, knights, arith_basic]
+  steps: 1000
+  checkpoint_every: 50
+  measures: [task_accuracy, tau_norm_full, tau_norm_blocks, head_share, grad_norm]
+  decision:
+    window_exists: "accuracy saturates at T_sat < T_max and norm keeps growing"
+    if_no_window: "downgrade norm to observational covariate; drop H4b/H4c"
+  budget_gpu_hours: 10
+
+norm_factor:
+  enabled_condition: "W0 finds a saturation window"
+  ratios: [0.5, 1.0, 2.0]
+  manipulation: checkpoint_selection
+  note: "ratio > 1 may require an extended schedule or task-vector extrapolation; validate the policy first"
+  intervention:
+    gentle: "per-teacher weight w_d proportional to 1/||tau_d||"
+    strong: "rescale teacher task vector to a common norm"
+  unification_test: "rerun DN-MOPD on a norm-matched pool"

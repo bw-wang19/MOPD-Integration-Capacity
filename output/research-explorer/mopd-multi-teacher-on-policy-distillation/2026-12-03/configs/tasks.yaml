@@ -1,0 +1,257 @@
+# 16 个任务:按期望回答长度分层
+#
+# 为什么分层:Open-MOPD(2608.19098)已证明,MOPD 的主要失败是 token 级优化预算错配,
+# 而预算错配的直接驱动是各领域回答长度差异。若 16 个任务长度相近,机制假设 H2b
+# 没有作用空间。所以这里刻意同时包含短答、中长推导、长 CoT 和结构化输出。
+#
+# 任务模块名来自 reasoning-gym 仓库的真实目录与文件名(2026-12-04 核对)。
+# 注册键的字符串格式请以安装版本为准:
+#   python -c "import reasoning_gym; print(sorted(reasoning_gym.list_tasks()))"
+# 下面的 rg_task 用 <category>/<module> 表示,加载器负责映射到实际键。
+
+version: 1
+updated: "2026-12-04"
+
+source:
+  package: reasoning_gym
+  repo: https://github.com/open-thought/reasoning-gym
+  paper: arXiv:2505.24760
+  venue: NeurIPS 2025 Datasets & Benchmarks (Spotlight)
+
+strata:
+  S:
+    label: short
+    expected_tokens: [10, 60]
+    role: "token 份额最小的一端"
+  M:
+    label: medium
+    expected_tokens: [60, 200]
+    role: "中等推导"
+  L:
+    label: long
+    expected_tokens: [200, 600]
+    role: "长 CoT,占用大量 token 份额"
+  X:
+    label: structured
+    expected_tokens: [80, 400]
+    role: "输出格式与其他任务互斥,几何冲突的主要来源"
+
+# 每个任务:
+#   id                 内部标识
+#   rg_task            reasoning_gym 的 <category>/<module>
+#   stratum            S/M/L/X
+#   answer_type        用于选择验证器与解析器
+#   output             人类可读的输出形式
+#   geometry_tags      用于构造 compat/conflict 教师集(见 grid.yaml)
+#   difficulty         难度调节意图;具体 config 字段需查该任务的 Config dataclass
+#   train_prompts      训练 prompt 数(单领域)
+#   eval_prompts       评测题数(固定,全部运行共享同一套题以便配对比较)
+
+tasks:
+  # ---------- S: 短答 ----------
+  - id: arith_basic
+    rg_task: arithmetic/basic_arithmetic
+    stratum: S
+    answer_type: int
+    output: "单个整数"
+    geometry_tags: [numeric_output, short_cot, no_derivation]
+    difficulty:
+      intent: "提高位数,直到初始学生准确率 < 40%"
+      config_hint: "BasicArithmeticConfig 的 operand 范围与运算符集合"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: num_format
+    rg_task: arithmetic/number_format
+    stratum: S
+    answer_type: str
+    output: "格式化后的数字"
+    geometry_tags: [numeric_output, format_constrained, no_derivation]
+    difficulty:
+      intent: "增加位数或引入多种格式"
+      config_hint: "NumberFormatConfig 的格式枚举"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: time_interval
+    rg_task: arithmetic/time_intervals
+    stratum: S
+    answer_type: str
+    output: "时间串(时:分 等)"
+    geometry_tags: [numeric_output, format_constrained, no_derivation]
+    difficulty:
+      intent: "加大时间跨度与进位次数"
+      config_hint: "TimeIntervalsConfig 的区间与单位"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: base_conv
+    rg_task: algorithmic/base_conversion
+    stratum: S
+    answer_type: str
+    output: "目标进制下的数字串"
+    geometry_tags: [numeric_output, format_constrained, no_derivation]
+    difficulty:
+      intent: "扩大进制范围与数字长度"
+      config_hint: "BaseConversionConfig 的 base 集合"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  # ---------- M: 中等推导 ----------
+  - id: simple_eq
+    rg_task: algebra/simple_equations
+    stratum: M
+    answer_type: float
+    output: "方程的解"
+    geometry_tags: [stepwise_derivation, symbolic, final_answer_suffix]
+    difficulty:
+      intent: "增加系数范围与嵌套层数"
+      config_hint: "SimpleEquationsConfig 的 min/max 系数与变量数"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: gcd_task
+    rg_task: arithmetic/gcd
+    stratum: M
+    answer_type: int
+    output: "一个整数"
+    geometry_tags: [stepwise_derivation, numeric_output]
+    difficulty:
+      intent: "增加数的个数与量级"
+      config_hint: "GCDConfig 的 numbers 与 max_value"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: lcm_task
+    rg_task: arithmetic/lcm
+    stratum: M
+    answer_type: int
+    output: "一个整数"
+    geometry_tags: [stepwise_derivation, numeric_output]
+    difficulty:
+      intent: "与 gcd 对齐难度"
+      config_hint: "LCMConfig 的 numbers 与 max_value"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: prime_factor
+    rg_task: arithmetic/prime_factorization
+    stratum: M
+    answer_type: str
+    output: "质因数分解式"
+    geometry_tags: [stepwise_derivation, format_constrained]
+    difficulty:
+      intent: "扩大被分解数的范围"
+      config_hint: "PrimeFactorizationConfig 的 min/max value"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: frac_simplify
+    rg_task: arithmetic/fraction_simplification
+    stratum: M
+    answer_type: str
+    output: "最简分数"
+    geometry_tags: [stepwise_derivation, format_constrained]
+    difficulty:
+      intent: "增大分子分母范围"
+      config_hint: "FractionSimplificationConfig 的范围"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  # ---------- L: 长 CoT ----------
+  - id: knights
+    rg_task: logic/knights_knaves
+    stratum: L
+    answer_type: str
+    output: "身份结论 + 推理过程"
+    geometry_tags: [long_cot, text_output, multi_step]
+    difficulty:
+      intent: "增加人物数与陈述数"
+      config_hint: "KnightsKnavesConfig 的 num_people / num_statements"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: prop_logic
+    rg_task: logic/propositional_logic
+    stratum: L
+    answer_type: str
+    output: "真值 / 公式结论"
+    geometry_tags: [long_cot, symbolic, multi_step]
+    difficulty:
+      intent: "增加变量数与连接词数"
+      config_hint: "PropositionalLogicConfig 的 num_variables / depth"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: shortest_path
+    rg_task: graphs/shortest_path
+    stratum: L
+    answer_type: list
+    output: "路径节点序列"
+    geometry_tags: [long_cot, structured_output, multi_step]
+    difficulty:
+      intent: "增加节点数与边数"
+      config_hint: "ShortestPathConfig 的 num_nodes / edge_prob"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: cryptarithm
+    rg_task: algorithmic/cryptarithm
+    stratum: L
+    answer_type: dict
+    output: "字母到数字的映射"
+    geometry_tags: [long_cot, format_constrained, multi_step]
+    difficulty:
+      intent: "增加字母数与进位链长度"
+      config_hint: "CryptarithmConfig 的 num_letters / 操作数"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: hanoi
+    rg_task: games/tower_of_hanoi
+    stratum: L
+    answer_type: list
+    output: "移动序列"
+    geometry_tags: [long_cot, structured_output, multi_step]
+    difficulty:
+      intent: "增加盘子数"
+      config_hint: "TowerOfHanoiConfig 的 num_disks"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  # ---------- X: 结构化输出 ----------
+  - id: mini_sudoku
+    rg_task: games/mini_sudoku
+    stratum: X
+    answer_type: grid
+    output: "填好的网格"
+    geometry_tags: [structured_output, format_constrained, no_derivation]
+    difficulty:
+      intent: "减少给定格子数"
+      config_hint: "MiniSudokuConfig 的 size 与空位数"
+    train_prompts: 8192
+    eval_prompts: 500
+
+  - id: n_queens
+    rg_task: games/n_queens
+    stratum: X
+    answer_type: list
+    output: "皇后坐标列表"
+    geometry_tags: [structured_output, format_constrained, no_derivation]
+    difficulty:
+      intent: "增加棋盘边长"
+      config_hint: "NQueensConfig 的 n"
+    train_prompts: 8192
+    eval_prompts: 500
+
+# 训练/评测切分
+splits:
+  train:
+    generator_seed: 1000
+    note: "每个专才只用自己的任务训练"
+  eval:
+    generator_seed: 2000
+    note: "与训练不同的生成种子;500 题固定,去重后全部运行共享"
+  decontamination:
+    - "按题干规范化后哈希去重"
+    - "检查评测题是否出现在任何专才的训练集中"
