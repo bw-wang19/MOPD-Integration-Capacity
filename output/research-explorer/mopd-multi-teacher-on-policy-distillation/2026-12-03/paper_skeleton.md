@@ -177,7 +177,8 @@ Before any distillation, compute for each domain: task-vector cosine to the pool
 3. **Student scale.** We study up to 8B; whether K* continues to move at frontier scale is untested.
 4. **No accuracy claim.** We do not claim MOPD beats off-policy distillation in accuracy; recent work finds near-identical accuracy at much higher compute. Our question is integration capacity, not efficiency.
 5. **Extrapolation validity.** Rescaling with α>1 assumes the specialist's task vector points in a stable direction; on RL trajectories this may fail beyond a narrow range. We report the valid interval rather than assuming it.
-6. **Single lab, single framework.** Reproducing on a second stack is left to future work.
+6. **Precision.** We keep fp32 master weights and export with an unbiased rounding rule; round-to-nearest bf16 export can discard most per-step updates (arXiv 2610.41073), which would bias both task-vector norms and the measured effect of any rescaling.
+7. **Single lab, single framework.** Reproducing on a second stack is left to future work.
 
 > 第 4 条要主动写。Rethinking Self-Distillation 已经是公开的反例,藏着不提会被审稿人抓。
 

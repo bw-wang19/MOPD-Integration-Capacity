@@ -35,6 +35,7 @@
 5. **几何划分先定**:compat / conflict 两个集合在看迁移结果之前固定,依据只有输出格式和任务定义。
 6. **噪声**:同一 checkpoint 重复评测 3 次,得到 noise。
 7. **阈值单位**:所有判据以 noise 为单位,不用绝对分数。
+8. **精度**:训练与测量都用 fp32 master;导出用 stochastic rounding 或 error feedback,不要用 round-to-nearest。α 重标定后必须检查 bf16 元素变化比例。依据:arXiv 2610.41073 显示 round-to-nearest 导出会丢弃大部分单步更新(Qwen3-1.7B 每步仅 0.4–0.5% 服务权重变化,served policy 落后 50–150 步)。
 
 ---
 
@@ -83,6 +84,8 @@ python -c "import reasoning_gym; print(sorted(reasoning_gym.list_tasks()))"
 
 - f=0.5、α≈2 恢复 f=1、α=1 的 ≥80%,且熵降 ≤20%、漂移 ≤5 → 窗口存在,继续 E2/E3;
 - 否则 → 停止,写 `verdict.md`,只保留 Claim A。
+
+**导出检查**:重标定后统计被改变的 bf16 元素比例。低于 1% 说明 α 没生效,先修导出规则(参考 Fair Cast:stochastic rounding / error feedback),不要继续跑。
 
 **产物**:`artifacts/w0/`(CSV + 三条曲线 + `verdict.md`)。
 

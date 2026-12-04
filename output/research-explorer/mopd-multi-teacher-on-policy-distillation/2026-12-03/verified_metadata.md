@@ -67,6 +67,13 @@
 | 2607.18293 | 扩展到很多教师可能产生干扰(作者自述局限) | ✅ 全文核实 | "further scaling to many task-specific PT teachers may surface interference between privileged contexts" |
 | 2601.02780 | BrowseComp −6.3 / Arena-Hard 创意写作 −3.9 | ❌ 未核实 | 未下载 MiMo 报告正文,来自二手解读 |
 
+## 4. 补充核实(2026-12-04,两篇)
+
+| ID | 标题 | 关键论断 | 状态 |
+|---|---|---|---|
+| 2610.41073 | bf16 Rounding Silently Discards Most RL Policy Updates | fp32 master → bf16 round-to-nearest 导出:Qwen3-1.7B 每步仅 0.4–0.5% 服务权重变化,served policy 落后 50–150 步;Fair Cast(随机舍入/误差反馈)平均 +6.1 分 | ✅ 全文核实 |
+| 2610.05402 | Task Vector Descent: Learning from Non-IID Batches | 非 IID 流下按比例部分整合 task vector(α<1),控制 stability–plasticity;有局部二次模型分析;与 Reptile / FOMAML 相关;未覆盖 α>1 | ✅ 摘要 + 关键节核实 |
+
 ## 3. 对"教师数量扩展"选题的影响
 
 **仍然成立的部分**
