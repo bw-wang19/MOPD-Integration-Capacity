@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Step 0: verify the Reasoning Gym registry and build train/eval sets.
 
-What this does:
-  1. loads configs/tasks.yaml;
-  2. resolves each `rg_task` against reasoning_gym.list_tasks();
-  3. prints unresolved names and the closest candidates;
-  4. (TODO) generates train/eval sets with different seeds and deduplicates.
+Reasoning Gym has no fixed training set: it is a generator. This script calls
+`reasoning_gym.create_dataset(task, size=N, seed=S, **config)` for each task,
+writes JSONL, deduplicates by normalized question, and checks that the train and
+eval splits are disjoint.
 
-The exact reasoning_gym API differs between versions. The generation step below
-deliberately raises with instructions instead of guessing, so that Step 0 cannot
-silently produce the wrong data.
+API verified against reasoning_gym 0.1.19:
+  - create_dataset(name, size=..., seed=..., **config_kwargs)
+  - each item has "question", "answer", "metadata"
+  - dataset.score_answer(answer=..., entry=...) -> float (0/1)
+  - get_score_answer_fn(name) for scoring without the dataset object
+
+Difficulty is controlled by the per-task `config` dict in tasks.yaml. The
+`difficulty.config_hint` field is only a hint; the real field names must be
+checked against the task's Config dataclass.
 
 Usage:
   python scripts/build_tasks.py --tasks configs/tasks.yaml --out artifacts/
@@ -30,7 +35,6 @@ def resolve(name: str, registry: list[str]) -> list[str]:
     hits = [c for c in candidates if c in registry]
     if hits:
         return hits[:1]
-    # suffix / substring fallback
     return [r for r in registry if r.endswith(leaf) or leaf in r][:5]
 
 
@@ -43,20 +47,37 @@ def qhash(q: str) -> str:
 
 
 def generate(task_key: str, config: dict, size: int, seed: int) -> list[dict]:
-    """TODO: adapt to the installed reasoning_gym version.
+    """Generate `size` items. Verified against reasoning_gym 0.1.19."""
+    import reasoning_gym
 
-    Expected contract: return a list of {"question": str, "answer": str, ...}.
-    Common entry points are `reasoning_gym.create_dataset(...)` or
-    `reasoning_gym.TASK_REGISTRY[task_key].create_dataset(...)`.
-    """
-    import reasoning_gym  # noqa: F401
+    ds = reasoning_gym.create_dataset(task_key, size=size, seed=seed, **config)
+    rows = []
+    for x in ds:
+        rows.append({
+            "question": x["question"],
+            "answer": x["answer"],
+            "metadata": x.get("metadata", {}),
+        })
+    return rows
 
-    raise NotImplementedError(
-        "Adapt generate() to the installed reasoning_gym version. "
-        "Inspect `dir(reasoning_gym)` and the task's Config dataclass, then "
-        "implement the three-line call. Do not skip this: Step 0 must produce "
-        "reproducible JSONL files before any GPU work."
-    )
+
+def dedup(rows: list[dict]) -> tuple[list[dict], int]:
+    seen = set()
+    out = []
+    for r in rows:
+        h = qhash(r["question"])
+        if h in seen:
+            continue
+        seen.add(h)
+        out.append(r)
+    return out, len(rows) - len(out)
+
+
+def write_jsonl(path: Path, rows: list[dict], task_id: str, rg_task: str) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        for i, r in enumerate(rows):
+            rec = {"task": task_id, "rg_task": rg_task, "qid": f"{task_id}-{i:06d}", **r}
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
 def main() -> int:
@@ -81,21 +102,29 @@ def main() -> int:
     registry = sorted(reasoning_gym.list_tasks())
     print(f"registry: {len(registry)} tasks")
 
+    out = Path(args.out)
+    (out / "train_sets").mkdir(parents=True, exist_ok=True)
+    (out / "eval_sets").mkdir(parents=True, exist_ok=True)
+
     report = {"registry_size": len(registry), "tasks": [], "unmatched": []}
     for t in cfg["tasks"]:
         hits = resolve(t["rg_task"], registry)
-        entry = {"id": t["id"], "rg_task": t["rg_task"], "stratum": t["stratum"], "resolved": hits[:1], "candidates": hits}
+        entry = {
+            "id": t["id"],
+            "rg_task": t["rg_task"],
+            "stratum": t["stratum"],
+            "resolved": hits[:1],
+            "candidates": hits,
+            "config": t.get("config", {}),
+        }
         report["tasks"].append(entry)
         if not hits:
             report["unmatched"].append(t["rg_task"])
         print(f"{t['id']:18s} {t['rg_task']:38s} -> {hits[:1] or 'UNMATCHED'}")
 
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    with open(out / "tasks_registry.json", "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2, ensure_ascii=False)
-
     if args.dry_run:
+        with open(out / "tasks_registry.json", "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2, ensure_ascii=False)
         print(f"dry run: wrote {out/'tasks_registry.json'}; {len(report['unmatched'])} unmatched")
         return 0
 
@@ -103,9 +132,30 @@ def main() -> int:
         print("resolve all task names before generating data", file=sys.stderr)
         return 1
 
-    # TODO: for each task, generate train/eval with different seeds, dedup by qhash,
-    # write artifacts/eval_sets/<id>.jsonl, and verify the two sets are disjoint.
-    raise NotImplementedError("see generate(): adapt to the installed reasoning_gym API")
+    for entry in report["tasks"]:
+        key = entry["resolved"][0]
+        config = entry["config"] or {}
+        train = generate(key, config, args.n_train, args.seed_train)
+        evald = generate(key, config, args.n_eval, args.seed_eval)
+        train, dup_train = dedup(train)
+        evald, dup_eval = dedup(evald)
+        overlap = set(qhash(r["question"]) for r in train) & set(qhash(r["question"]) for r in evald)
+
+        write_jsonl(out / "train_sets" / f"{entry['id']}.jsonl", train, entry["id"], key)
+        write_jsonl(out / "eval_sets" / f"{entry['id']}.jsonl", evald, entry["id"], key)
+        entry.update({
+            "train_n": len(train), "eval_n": len(evald),
+            "train_duplicates_removed": dup_train,
+            "eval_duplicates_removed": dup_eval,
+            "train_eval_overlap": len(overlap),
+        })
+        print(f"{entry['id']:18s} train={len(train):5d} eval={len(evald):4d} "
+              f"dup=({dup_train},{dup_eval}) overlap={len(overlap)}")
+
+    with open(out / "tasks_registry.json", "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2, ensure_ascii=False)
+    print(f"wrote {out/'tasks_registry.json'}")
+    return 0
 
 
 if __name__ == "__main__":

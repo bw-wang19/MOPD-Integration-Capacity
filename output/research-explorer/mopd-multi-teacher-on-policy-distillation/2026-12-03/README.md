@@ -64,7 +64,7 @@ KL(p_s‖p_t) = Σ p_s log p_s − (p_sᵀW)·h_t + logZ_t
 
 | 脚本 | 作用 | 状态 |
 |---|---|---|
-| `scripts/build_tasks.py` | Step 0:核对 RG 注册表、生成数据 | 注册表解析已实现;生成待适配 |
+| `scripts/build_tasks.py` | Step 0:核对 RG 注册表、生成数据 | 已实现(v0.1.19 API) |
 | `scripts/measure_norm.py` | 从 fp32 master 测 ‖τ‖、分组、head 占比、bf16 敏感性 | 已实现 |
 | `scripts/rescale.py` | `θ' = θ0 + α(θd − θ0)`,并验证 bf16 元素变化 | 已实现 |
 | `scripts/train_specialist.py` | GRPO 专才训练 | 配置已定;verl 调用待接 |
